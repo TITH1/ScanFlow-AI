@@ -7,522 +7,565 @@ import json
 import io
 import re
 import time
-import pytesseract
 from openpyxl.styles import Font
 from docx import Document
-from docx.shared import Inches
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-
-# Konfigurasi Path Tesseract untuk Windows (Default Path)
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
 # =========================================================
-# 1. KONFIGURASI HALAMAN
+# KONFIGURASI HALAMAN & CUSTOM CSS (SCANFLOW AI DARK UI)
 # =========================================================
 st.set_page_config(
-    page_title="ScanFlow AI — Modern Document OCR", 
-    page_icon="⚡", 
-    layout="centered"
+    page_title="ScanFlow AI — Modern Document Converter",
+    page_icon="⚡",
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
-# =========================================================
-# 2. ADVANCED MODERN CSS
-# =========================================================
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-
-    html, body, [class*="css"] {
-        font-family: 'Plus Jakarta Sans', sans-serif;
+    .hero-container {
+        text-align: center;
+        padding: 1.5rem 1rem 1rem 1rem;
     }
-
     .hero-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 4px 14px;
-        border-radius: 20px;
-        background: rgba(99, 102, 241, 0.1);
-        border: 1px solid rgba(99, 102, 241, 0.25);
+        display: inline-block;
+        background: rgba(99, 102, 241, 0.15);
         color: #818cf8;
+        border: 1px solid rgba(99, 102, 241, 0.35);
+        padding: 0.3rem 0.9rem;
+        border-radius: 999px;
         font-size: 0.82rem;
         font-weight: 600;
-        margin-bottom: 12px;
+        margin-bottom: 0.6rem;
     }
-
     .hero-title {
-        font-size: 2.8rem;
+        font-size: 2.6rem;
         font-weight: 800;
-        text-align: center;
-        background: linear-gradient(135deg, #FFFFFF 0%, #A5B4FC 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        letter-spacing: -0.03em;
-        line-height: 1.1;
-        margin-bottom: 8px;
+        margin: 0;
+        letter-spacing: -0.02em;
     }
-
     .hero-subtitle {
-        font-size: 1.05rem;
-        color: #94A3B8;
-        text-align: center;
-        max-width: 580px;
-        margin: 0 auto 1.8rem auto;
-        line-height: 1.5;
+        color: #9ca3af;
+        font-size: 1rem;
+        max-width: 620px;
+        margin: 0.5rem auto 1.2rem auto;
     }
-
-    .step-badge {
-        display: inline-block;
-        width: 24px;
-        height: 24px;
-        line-height: 24px;
-        text-align: center;
-        border-radius: 50%;
-        background: #4F46E5;
-        color: white;
-        font-size: 0.8rem;
-        font-weight: 700;
-        margin-right: 8px;
+    .stTabs [data-baseweb="tab-list"] {
+        justify-content: center;
+        gap: 0.75rem;
     }
-
-    .card-title {
-        font-size: 1.15rem;
-        font-weight: 700;
-        color: #F8FAFC;
-        display: flex;
-        align-items: center;
-        margin-bottom: 4px;
-    }
-
-    div.stButton > button {
-        width: 100%;
-        border-radius: 12px;
-        font-weight: 700;
-        font-size: 0.95rem;
-        padding: 0.75rem 1.25rem;
-        transition: all 0.2s ease-in-out;
-        border: none;
-    }
-    
-    div.stButton > button[kind="primary"] {
-        background: linear-gradient(135deg, #4F46E5 0%, #6366F1 100%);
-        box-shadow: 0px 4px 14px rgba(79, 70, 229, 0.4);
-    }
-
-    div.stButton > button[kind="primary"]:hover {
-        transform: translateY(-1px);
-        box-shadow: 0px 6px 20px rgba(79, 70, 229, 0.6);
+    .stTabs [data-baseweb="tab"] {
+        border-radius: 8px;
+        padding: 0.5rem 1.2rem;
+        font-weight: 600;
     }
 </style>
 """, unsafe_allow_html=True)
 
-# =========================================================
-# 3. API KEY CONFIGURATION
-# =========================================================
-try:
-    api_key = st.secrets["GEMINI_API_KEY"]
-    client = genai.Client(api_key=api_key)
-except Exception:
-    client = None
-
-# =========================================================
-# 4. HELPER FUNCTION UNTUK OFFLINE OCR (TESSERACT + REGEX)
-# =========================================================
-def extract_offline_data(image_list, custom_headers):
-    extracted_rows = []
-    
-    for img_file in image_list:
-        img = Image.open(img_file)
-        text = pytesseract.image_to_string(img)
-        
-        row_data = {col: "" for col in custom_headers}
-        
-        for col in custom_headers:
-            col_lower = str(col).lower()
-            
-            if 'tanggal' in col_lower:
-                match = re.search(r'(\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}|\d{2}-\d{2}-\d{4})', text)
-                if match: row_data[col] = match.group(1)
-            elif 'pengirim' in col_lower:
-                match = re.search(r'Nama Pengirim\s*[:\n]?\s*([A-Za-z\s]+)', text, re.IGNORECASE)
-                if match: row_data[col] = match.group(1).strip()
-            elif 'penerima' in col_lower and 'no' not in col_lower:
-                match = re.search(r'Nama Penerima\s*[:\n]?\s*([A-Za-z\s]+)', text, re.IGNORECASE)
-                if match: row_data[col] = match.group(1).strip()
-            elif 'rekening' in col_lower or 'no rek' in col_lower:
-                match = re.search(r'Rek Penerima\s*[:\n]?\s*(\d+)', text, re.IGNORECASE)
-                if match: row_data[col] = match.group(1)
-            elif 'nominal' in col_lower:
-                match = re.search(r'Nominal\s*[:\n]?\s*Rp?\s*([\d\.,]+)', text, re.IGNORECASE)
-                if match: 
-                    clean_val = re.sub(r'[^\d]', '', match.group(1))
-                    row_data[col] = int(clean_val) if clean_val else 0
-            elif 'saldo' in col_lower:
-                match = re.search(r'Saldo\s*[:\n]?\s*Rp?\s*([\d\.,]+)', text, re.IGNORECASE)
-                if match:
-                    clean_val = re.sub(r'[^\d]', '', match.group(1))
-                    row_data[col] = int(clean_val) if clean_val else 0
-
-        extracted_rows.append(row_data)
-        
-    return pd.DataFrame(extracted_rows)
-
-# =========================================================
-# 5. HERO SECTION & NAVIGASI
-# =========================================================
 st.markdown("""
-<div style="text-align: center;">
-    <div class="hero-badge">✨ Hybrid Engine (AI & Offline OCR)</div>
-    <div class="hero-title">ScanFlow AI.</div>
-    <div class="hero-subtitle">Ekstrak & ubah dokumen nota atau PDF hasil scan menjadi file Excel & Word terstruktur secara instan.</div>
+<div class="hero-container">
+    <div class="hero-badge">✨ Cloud Document Engine (Gemini AI)</div>
+    <h1 class="hero-title">ScanFlow AI.</h1>
+    <p class="hero-subtitle">
+        Ekstrak & ubah dokumen nota gambar atau file PDF berkolom menjadi file Excel & Word terstruktur secara instan.
+    </p>
 </div>
 """, unsafe_allow_html=True)
 
-menu_choice = st.segmented_control(
-    "Pilih Modul:",
-    ["📊 Struk ke Custom Excel", "📄 Scan PDF Dokumen ke Word"],
-    default="📊 Struk ke Custom Excel",
-    label_visibility="collapsed"
-)
+# =========================================================
+# PENGATURAN API KEY (SECRETS + OPSIONAL SIDEBAR)
+# =========================================================
+default_api_key = ""
+try:
+    default_api_key = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    pass
 
-st.markdown("<br>", unsafe_allow_html=True)
+with st.sidebar:
+    st.header("⚙️ Pengaturan API")
+    custom_key = st.text_input(
+        "Gemini API Key (Opsional)",
+        type="password",
+        help="Kosongkan jika menggunakan API Key bawaan aplikasi."
+    )
+    api_key = custom_key if custom_key else default_api_key
+
+    if api_key:
+        st.success("✅ API Key aktif & siap digunakan")
+    else:
+        st.error("⚠️ API Key belum diatur")
+
+if not api_key:
+    st.warning("Masukkan Gemini API Key di sidebar kiri (klik panah `>` di pojok kiri atas) atau atur `GEMINI_API_KEY` di menu Settings → Secrets Streamlit Cloud.")
+    st.stop()
+
+client = genai.Client(api_key=api_key)
 
 # =========================================================
-# MODUL 1: STRUK / NOTA KE EXCEL
+# FUNGSI HELPER
 # =========================================================
-if menu_choice == "📊 Struk ke Custom Excel":
-    
-    # TOGGLE SELECTION ENGINE OCR
-    with st.container(border=True):
-        st.markdown('<div class="card-title">⚙️ Pilih Metode Engine OCR</div>', unsafe_allow_html=True)
-        ocr_engine = st.radio(
-            "Engine:",
-            ["⚡ Gemini 3.6 Flash (AI - Recommended)", "🔌 Offline OCR (Tesseract - Tanpa Kuota API)"],
-            horizontal=True,
-            label_visibility="collapsed"
-        )
+def create_docx_from_text(text_content):
+    doc = Document()
+    for paragraph in text_content.split('\n'):
+        doc.add_paragraph(paragraph)
+    doc_io = io.BytesIO()
+    doc.save(doc_io)
+    doc_io.seek(0)
+    return doc_io
 
-    # Step 1 Card
-    with st.container(border=True):
-        st.markdown('<div class="card-title"><span class="step-badge">1</span> Unggah Template Excel</div>', unsafe_allow_html=True)
-        st.caption("Unggah file `.xlsx` berisi header/kolom standar yang kamu inginkan untuk data output.")
-        
-        template_file = st.file_uploader(
-            "Upload Template Excel", 
+def clean_json_response(raw_text):
+    clean = raw_text.strip()
+    clean = re.sub(r'^```json\s*', '', clean)
+    clean = re.sub(r'^```\s*', '', clean)
+    clean = re.sub(r'```$', '', clean)
+    return clean.strip()
+
+def update_nota_table(state_key, editor_key):
+    changes = st.session_state[editor_key]
+    df = st.session_state[state_key]
+
+    for row_idx, updated_cols in changes.get("edited_rows", {}).items():
+        for col, val in updated_cols.items():
+            df.iat[row_idx, df.columns.get_loc(col)] = val
+
+    for new_row in changes.get("added_rows", []):
+        df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
+
+    deleted_indices = changes.get("deleted_rows", [])
+    if deleted_indices:
+        df = df.drop(index=deleted_indices).reset_index(drop=True)
+
+    df['qty'] = pd.to_numeric(df['qty'], errors='coerce').fillna(0).astype(int)
+    df['harga'] = pd.to_numeric(df['harga'], errors='coerce').fillna(0).astype(int)
+    df['diskon'] = pd.to_numeric(df['diskon'], errors='coerce').fillna(0).astype(int)
+    df['total harga'] = (df['qty'] * df['harga']) - df['diskon']
+
+    st.session_state[state_key] = df
+
+# =========================================================
+# ANTARMUKA TAB UTAMA
+# =========================================================
+tab_img_excel, tab_pdf_conv = st.tabs([
+    "📊 Struk ke Custom Excel",
+    "📑 Convert PDF ke Excel / Word"
+])
+
+# ---------------------------------------------------------
+# TAB 1: SCAN GAMBAR KE EXCEL SESUAI TEMPLATE YANG DI-UPLOAD
+# ---------------------------------------------------------
+with tab_img_excel:
+    st.subheader("Ekstrak Gambar / Nota ke Format Excel Pilihanmu")
+
+    col_up1, col_up2 = st.columns([1, 2])
+    with col_up1:
+        template_excel = st.file_uploader(
+            "1️⃣ Upload Template Excel Contoh (Opsional)",
             type=['xlsx', 'xls'],
-            key="excel_template_uploader",
-            label_visibility="collapsed"
+            help="Upload file Excel yang sudah memiliki header/judul kolom. Jika dikosongkan, sistem otomatis memakai mode Nota Belanja (Item, Qty, Harga, Diskon).",
+            key="uploader_template_excel"
         )
-
-        custom_headers = []
-        if template_file:
-            try:
-                df_template = pd.read_excel(template_file)
-                custom_headers = list(df_template.columns)
-                st.success(f"🎯 **{len(custom_headers)} Header Terdeteksi:** {', '.join(map(str, custom_headers))}")
-            except Exception as e:
-                st.error(f"Gagal membaca file Excel template: {e}")
-
-    # Step 2 Card
-    with st.container(border=True):
-        st.markdown('<div class="card-title"><span class="step-badge">2</span> Unggah Foto Struk / Nota</div>', unsafe_allow_html=True)
-        st.caption("Pilih satu atau beberapa foto struk sekaligus untuk digabungkan menjadi 1 tabel Excel.")
-        
-        uploaded_files = st.file_uploader(
-            "Upload Foto Struk/Nota", 
-            type=['jpg', 'jpeg', 'png'], 
+    with col_up2:
+        uploaded_images = st.file_uploader(
+            "2️⃣ Upload Foto / Gambar Dokumen atau Struk (Bisa banyak)",
+            type=['jpg', 'jpeg', 'png'],
             accept_multiple_files=True,
-            key="image_uploader",
-            label_visibility="collapsed"
+            key="uploader_images_tab1"
         )
 
-        if uploaded_files:
-            st.markdown(f"📦 Total file siap diproses: **{len(uploaded_files)} file**")
-            
-            num_cols = min(max(len(uploaded_files), 1), 4)
-            cols = st.columns(num_cols)
-            
-            for idx, file in enumerate(uploaded_files):
-                with cols[idx % num_cols]:
-                    img = Image.open(file)
-                    st.image(img, caption=file.name, use_container_width=True)
+    custom_columns = None
+    is_custom_mode = False
 
-            button_disabled = not bool(custom_headers)
-            if button_disabled:
-                st.warning("💡 **Langkah belum lengkap:** Silakan upload Template Excel pada Langkah 1 di atas terlebih dahulu.")
-
-            st.write("")
-            if st.button("⚡ Mulai Ekstraksi ke Excel", disabled=button_disabled, type="primary"):
-                status_text = st.empty()
-                
-                # JIKA PILIH OFFLINE OCR
-                if "Offline OCR" in ocr_engine:
-                    status_text.markdown("⏳ **Memproses gambar secara lokal menggunakan Tesseract OCR...**")
-                    try:
-                        df_combined = extract_offline_data(uploaded_files, custom_headers)
-                        status_text.markdown("✅ **Ekstraksi Offline Selesai!**")
-                        st.session_state['combined_df'] = df_combined
-                        st.session_state['custom_headers'] = custom_headers
-                        if 'df_combined_editor' in st.session_state:
-                            del st.session_state['df_combined_editor']
-                    except Exception as e:
-                        st.error(f"Gagal memproses Offline OCR: {e}. Pastikan Tesseract OCR sudah terinstal di komputer.")
-
-                # JIKA PILIH GEMINI AI
-                else:
-                    if not client:
-                        st.error("⚠️ API Key Gemini belum dikonfigurasi di `.streamlit/secrets.toml`!")
-                    else:
-                        status_text.markdown("⏳ **Memproses semua gambar dengan Gemini AI...**")
-                        sample_json_obj = {str(col): f"nilai_{col}" for col in custom_headers}
-                        sample_json_str = json.dumps([sample_json_obj], indent=4, ensure_ascii=False)
-
-                        prompt = f"""
-                        Kamu adalah sistem OCR tingkat tinggi. Analisis seluruh gambar nota/struk yang diberikan.
-                        Ekstrak SELURUH baris data transaksi dari SEMUA gambar ke dalam SATU LIST JSON yang tergabung utuh tanpa markdown/teks tambahan.
-                        
-                        Format JSON HARUS berupa List of Objects dengan Key yang HARUS PERSIS SAMA dengan daftar header berikut:
-                        {custom_headers}
-
-                        Contoh struktur JSON output yang diharapkan:
-                        {sample_json_str}
-                        
-                        Aturan Penting:
-                        1. Ambil HANYA baris data yang relevan dari setiap gambar.
-                        2. Gabungkan seluruh data dari semua gambar ke dalam satu list tunggal.
-                        3. Kolom bernilai Angka HARUS berupa Angka (Integer/Float) murni tanpa titik/koma/simbol Rp.
-                        4. Jika ada kolom yang datanya tidak tertera pada gambar, berikan nilai null atau string kosong "".
-                        """
-                        
-                        contents_payload = [Image.open(f) for f in uploaded_files]
-                        contents_payload.append(prompt)
-
-                        max_retries = 3
-                        for attempt in range(max_retries):
-                            try:
-                                response = client.models.generate_content(
-                                    model='gemini-3.6-flash',
-                                    contents=contents_payload
-                                )
-                                
-                                clean_json = response.text.strip()
-                                clean_json = re.sub(r'^```json\s*', '', clean_json)
-                                clean_json = re.sub(r'^```\s*', '', clean_json)
-                                clean_json = re.sub(r'```$', '', clean_json)
-                                
-                                items_data = json.loads(clean_json)
-                                df_combined = pd.DataFrame(items_data)
-                                
-                                for col in custom_headers:
-                                    if col not in df_combined.columns:
-                                        df_combined[col] = ""
-                                
-                                df_combined = df_combined[custom_headers]
-
-                                status_text.markdown("✅ **Semua data gambar berhasil digabungkan oleh AI!**")
-                                st.session_state['combined_df'] = df_combined
-                                st.session_state['custom_headers'] = custom_headers
-                                if 'df_combined_editor' in st.session_state:
-                                    del st.session_state['df_combined_editor']
-                                break
-
-                            except Exception as e:
-                                if ("429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)):
-                                    st.error("⚠️ Kuota harian API Gemini habis. Silakan beralih ke opsi 'Offline OCR' di atas.")
-                                    break
-                                elif "503" in str(e) and attempt < max_retries - 1:
-                                    status_text.markdown(f"🔄 Retrying ({attempt + 1}/{max_retries})...")
-                                    time.sleep(3)
-                                else:
-                                    st.error(f"Gagal memproses gambar: {e}")
-                                    break
-
-    # Callback update data editor
-    def update_single_table_data(state_key, editor_key):
-        changes = st.session_state[editor_key]
-        df = st.session_state[state_key]
-
-        for row_idx, updated_cols in changes.get("edited_rows", {}).items():
-            for col, val in updated_cols.items():
-                df.iat[row_idx, df.columns.get_loc(col)] = val
-
-        for new_row in changes.get("added_rows", []):
-            new_row_df = pd.DataFrame([new_row])
-            df = pd.concat([df, new_row_df], ignore_index=True)
-
-        deleted_indices = changes.get("deleted_rows", [])
-        if deleted_indices:
-            df = df.drop(index=deleted_indices).reset_index(drop=True)
-
-        st.session_state[state_key] = df
-
-    # Preview & Editor Card
-    if 'combined_df' in st.session_state:
-        with st.container(border=True):
-            st.markdown('<div class="card-title"><span class="step-badge">3</span> Preview & Editor Hasil Tergabung</div>', unsafe_allow_html=True)
-            st.info("💡 Data dari semua foto telah digabungkan menjadi 1 tabel di bawah ini. Kamu bisa mengedit atau menambah data secara langsung.")
-
-            state_key = "combined_df"
-            editor_key = "df_combined_editor"
-
-            headers = st.session_state.get('custom_headers', [])
-            df_display = st.session_state[state_key].astype(str)
-
-            column_config = {}
-            for col in headers:
-                column_config[col] = st.column_config.TextColumn(str(col))
-
-            st.data_editor(
-                df_display,
-                num_rows="dynamic",
-                column_config=column_config,
-                key=editor_key,
-                on_change=update_single_table_data,
-                args=(state_key, editor_key)
-            )
-
-            buffer = io.BytesIO()
-            with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
-                df_data = st.session_state[state_key].copy()
-                df_data.to_excel(writer, index=False, header=True, sheet_name="Hasil OCR")
-
-            buffer.seek(0)
-            st.write("")
-
-            if template_file:
-                base_name = template_file.name.rsplit('.', 1)[0]
-                output_excel_name = f"{base_name}_Extracted.xlsx"
+    if template_excel is not None:
+        try:
+            df_template = pd.read_excel(template_excel)
+            custom_columns = [str(c).strip() for c in df_template.columns if not str(c).startswith("Unnamed:")]
+            if custom_columns:
+                is_custom_mode = True
+                st.success(f"📋 Template terdeteksi! Kolom target: **{', '.join(custom_columns)}**")
             else:
-                output_excel_name = "Hasil_Ekstraksi_Struk.xlsx"
+                st.warning("⚠️ Header kolom di baris pertama Excel kosong. Menggunakan mode default Nota.")
+        except Exception as e:
+            st.error(f"Gagal membaca file template Excel: {e}")
+    else:
+        st.info("ℹ️ Tanpa template Excel: Menggunakan mode **Nota Belanja** (`nama item`, `qty`, `harga`, `diskon`, `total harga` otomatis).")
 
-            st.download_button(
-                label="📥 Download 1 File Excel Tergabung (.xlsx)",
-                data=buffer,
-                file_name=output_excel_name,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                type="primary"
-            )
+    if uploaded_images:
+        st.write(f"📂 Total gambar yang di-upload: **{len(uploaded_images)} file**")
+        cols = st.columns(min(len(uploaded_images), 6))
+        for idx, file in enumerate(uploaded_images):
+            with cols[idx % 6]:
+                st.image(Image.open(file), caption=file.name, width=150)
 
-# =========================================================
-# MODUL 2: SCAN PDF DOKUMEN KE WORD
-# =========================================================
-elif menu_choice == "📄 Scan PDF Dokumen ke Word":
-    with st.container(border=True):
-        st.markdown('<div class="card-title"><span class="step-badge">1</span> Unggah File PDF Dokumen</div>', unsafe_allow_html=True)
-        st.caption("Pilih file PDF hasil scan. AI akan mengekstrak konten utama dan menghapus header/footer halaman secara otomatis.")
+        if st.button("🚀 Ekstrak Gambar ke Excel", key="btn_run_tab1", type="primary"):
+            if is_custom_mode:
+                cols_json_example = json.dumps({col: f"nilai_{col}" for col in custom_columns}, ensure_ascii=False)
+                prompt_tab1 = f"""
+                Kamu adalah sistem ekstraksi data dokumen ke tabel Excel.
+                Analisis gambar ini dan ekstrak seluruh baris datanya ke dalam format JSON Array of Objects.
+                Setiap object WAJIB memiliki key persis seperti daftar kolom berikut: {json.dumps(custom_columns, ensure_ascii=False)}
+                
+                Contoh format output:
+                [
+                  {cols_json_example}
+                ]
+                
+                Aturan:
+                - Kembalikan HANYA JSON murni tanpa teks pengantar atau markdown.
+                - Jika ada kolom berisi angka/nominal uang, tuliskan angka murni tanpa titik ribuan atau simbol Rp agar mudah dijumlahkan di Excel.
+                - Jika suatu kolom tidak ditemukan datanya pada gambar, isi dengan string kosong "" atau 0 jika kolom angka.
+                """
+            else:
+                prompt_tab1 = """
+                Kamu adalah sistem OCR nota belanja. Analisis gambar nota/struk ini.
+                Ekstrak seluruh daftar item belanjaan ke format JSON Array of Objects murni tanpa markdown.
+                Format key wajib: [{"nama item": "nama produk", "qty": 1, "harga": 5000, "diskon": 0}]
+                Aturan:
+                - Ambil HANYA item barang yang dibeli.
+                - Angka qty, harga, dan diskon HARUS Integer/Float murni tanpa titik/koma/Rp.
+                - Jika tidak ada diskon isi 0. Jika qty tidak tertulis isi 1.
+                """
 
-        pdf_file = st.file_uploader(
-            "Upload File PDF Dokumen", 
-            type=['pdf'],
-            key="pdf_doc_uploader",
-            label_visibility="collapsed"
+            results_tab1 = []
+            progress = st.progress(0)
+            status = st.empty()
+
+            for i, file in enumerate(uploaded_images):
+                status.text(f"Memproses ({i+1}/{len(uploaded_images)}): {file.name}...")
+                image = Image.open(file)
+
+                for attempt in range(3):
+                    try:
+                        response = client.models.generate_content(
+                            model='gemini-2.5-flash',
+                            contents=[image, prompt_tab1],
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json"
+                            )
+                        )
+                        items_data = json.loads(clean_json_response(response.text))
+                        df_res = pd.DataFrame(items_data)
+
+                        if is_custom_mode:
+                            for col in custom_columns:
+                                if col not in df_res.columns:
+                                    df_res[col] = ""
+                            df_res = df_res[custom_columns]
+                        else:
+                            if 'diskon' not in df_res.columns:
+                                df_res['diskon'] = 0
+                            df_res['qty'] = pd.to_numeric(df_res['qty'], errors='coerce').fillna(1).astype(int)
+                            df_res['harga'] = pd.to_numeric(df_res['harga'], errors='coerce').fillna(0).astype(int)
+                            df_res['diskon'] = pd.to_numeric(df_res['diskon'], errors='coerce').fillna(0).astype(int)
+                            df_res['total harga'] = (df_res['qty'] * df_res['harga']) - df_res['diskon']
+                            df_res = df_res[['nama item', 'qty', 'harga', 'diskon', 'total harga']]
+
+                        results_tab1.append({
+                            "filename": file.name,
+                            "data": df_res,
+                            "is_custom": is_custom_mode
+                        })
+                        break
+                    except Exception as e:
+                        if "503" in str(e) and attempt < 2:
+                            time.sleep(3)
+                        else:
+                            st.error(f"Gagal memproses {file.name}: {e}")
+                            break
+
+                progress.progress((i + 1) / len(uploaded_images))
+
+            status.text("✅ Selesai mengekstrak semua gambar!")
+            st.session_state['tab1_results'] = results_tab1
+            for k in list(st.session_state.keys()):
+                if k.startswith("t1_df_"):
+                    del st.session_state[k]
+
+    if 'tab1_results' in st.session_state and st.session_state['tab1_results']:
+        st.divider()
+        st.subheader("✏️ Preview & Edit Hasil Sebelum Download Excel")
+
+        final_tables_t1 = []
+        for idx, item in enumerate(st.session_state['tab1_results']):
+            st.markdown(f"### 📌 File: `{item['filename']}`")
+            s_key = f"t1_df_{idx}_{item['filename']}"
+            e_key = f"t1_ed_{idx}_{item['filename']}"
+
+            if s_key not in st.session_state:
+                st.session_state[s_key] = item['data'].copy()
+
+            if item['is_custom']:
+                edited_df = st.data_editor(
+                    st.session_state[s_key],
+                    num_rows="dynamic",
+                    use_container_width=True,
+                    key=e_key
+                )
+                st.session_state[s_key] = edited_df
+                final_tables_t1.append({"filename": item['filename'], "data": edited_df, "is_custom": True})
+            else:
+                col_cfg = {
+                    "nama item": st.column_config.TextColumn("Nama Item", required=True),
+                    "qty": st.column_config.NumberColumn("Qty", min_value=1, step=1, default=1),
+                    "harga": st.column_config.NumberColumn("Harga Satuan", min_value=0, step=500, format="Rp %d"),
+                    "diskon": st.column_config.NumberColumn("Diskon", min_value=0, step=500, default=0, format="Rp %d"),
+                    "total harga": st.column_config.NumberColumn("Total Akhir Item", format="Rp %d", disabled=True)
+                }
+                st.data_editor(
+                    st.session_state[s_key],
+                    num_rows="dynamic",
+                    column_config=col_cfg,
+                    key=e_key,
+                    on_change=update_nota_table,
+                    args=(s_key, e_key)
+                )
+                cur_df = st.session_state[s_key]
+                sub = (cur_df['qty'] * cur_df['harga']).sum()
+                disc = cur_df['diskon'].sum()
+                grand = cur_df['total harga'].sum()
+
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Subtotal", f"Rp {sub:,.0f}".replace(",", "."))
+                c2.metric("Total Diskon", f"Rp {disc:,.0f}".replace(",", "."))
+                c3.metric("Grand Total", f"Rp {grand:,.0f}".replace(",", "."))
+                final_tables_t1.append({"filename": item['filename'], "data": cur_df, "is_custom": False})
+            st.divider()
+
+        buf_t1 = io.BytesIO()
+        with pd.ExcelWriter(buf_t1, engine='openpyxl') as writer:
+            cur_row = 0
+            for item in final_tables_t1:
+                pd.DataFrame([[f"Sumber: {item['filename']}"]]).to_excel(
+                    writer, index=False, header=False, startrow=cur_row, startcol=0
+                )
+                cur_row += 1
+                df_out = item['data'].copy()
+
+                if not item['is_custom']:
+                    start_r = cur_row + 2
+                    df_out['total harga'] = [f"=(B{start_r+r}*C{start_r+r})-D{start_r+r}" for r in range(len(df_out))]
+                    df_out.to_excel(writer, index=False, header=True, startrow=cur_row, startcol=0)
+                    end_r = start_r + len(df_out) - 1
+                    sum_df = pd.DataFrame([
+                        ["Subtotal", "", "", "", f"=SUMPRODUCT(B{start_r}:B{end_r}, C{start_r}:C{end_r})"],
+                        ["Total Diskon", "", "", "", f"=SUM(D{start_r}:D{end_r})"],
+                        ["Grand Total", "", "", "", f"=SUM(E{start_r}:E{end_r})"]
+                    ])
+                    sum_df.to_excel(writer, index=False, header=False, startrow=end_r, startcol=0)
+                    cur_row += len(df_out) + 5
+                else:
+                    df_out.to_excel(writer, index=False, header=True, startrow=cur_row, startcol=0)
+                    cur_row += len(df_out) + 3
+
+        buf_t1.seek(0)
+        st.download_button(
+            label="📥 Download Hasil ke Excel (.xlsx)",
+            data=buf_t1,
+            file_name="hasil_scan_custom.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            type="primary",
+            key="dl_tab1_excel"
         )
 
-        if pdf_file:
-            st.markdown(f"📄 **File Terpilih:** `{pdf_file.name}` ({round(len(pdf_file.getvalue()) / 1024, 2)} KB)")
+# ---------------------------------------------------------
+# TAB 2: CONVERT PDF KE EXCEL (.XLSX) ATAU WORD (.DOCX)
+# ---------------------------------------------------------
+with tab_pdf_conv:
+    st.subheader("Convert Dokumen PDF ke Excel atau Word")
+    st.write("Upload file PDF berisi tabel untuk langsung diubah menjadi Excel sesuai kolom aslinya, atau pilih Word untuk PDF berisi teks/paragraf.")
 
-            st.write("")
-            if st.button("⚡ Mulai Ekstraksi ke Word", type="primary"):
-                status_text = st.empty()
-                status_text.markdown("⏳ **Memproses PDF dengan Gemini 3.6 Flash...**")
-                
-                try:
+    col_pdf1, col_pdf2 = st.columns([2, 1])
+    with col_pdf1:
+        uploaded_pdfs = st.file_uploader(
+            "1️⃣ Upload File PDF (Bisa satu atau beberapa file sekaligus)",
+            type=['pdf'],
+            accept_multiple_files=True,
+            key="uploader_pdf_tab2"
+        )
+    with col_pdf2:
+        pdf_output_format = st.radio(
+            "2️⃣ Pilih Format Output Tujuan:",
+            options=["📊 Excel (.xlsx) — Salin Tabel PDF", "📄 Word (.docx) — Salin Teks PDF"],
+            key="radio_pdf_format"
+        )
+
+    is_to_excel = "Excel" in pdf_output_format
+
+    if uploaded_pdfs:
+        st.write(f"📂 Total PDF yang di-upload: **{len(uploaded_pdfs)} file**")
+
+        if st.button("⚡ Convert PDF Sekarang", key="btn_run_tab2", type="primary"):
+            progress_p = st.progress(0)
+            status_p = st.empty()
+
+            if is_to_excel:
+                all_pdf_tables = []
+                prompt_pdf_excel = """
+                Kamu adalah sistem konversi tabel PDF ke Excel yang sangat presisi.
+                Tugasmu: Baca tabel yang ada di dalam file PDF ini dan salin seluruh baris serta kolomnya persis seperti struktur tabel aslinya.
+
+                Kembalikan output dalam format JSON Object dengan struktur persis seperti ini:
+                {
+                  "headers": ["Nama Kolom 1", "Nama Kolom 2", "Nama Kolom 3"],
+                  "rows": [
+                    ["isi baris 1 kol 1", "isi baris 1 kol 2", "isi baris 1 kol 3"],
+                    ["isi baris 2 kol 1", "isi baris 2 kol 2", "isi baris 2 kol 3"]
+                  ]
+                }
+
+                Aturan Wajib:
+                1. "headers" harus berisi nama-nama judul kolom dari tabel PDF secara berurutan dari kiri ke kanan.
+                2. "rows" harus berisi seluruh baris data secara berurutan dari atas ke bawah. Jumlah elemen di setiap baris harus sama persis dengan jumlah elemen di "headers".
+                3. Jika tabel terpotong ke halaman berikutnya dengan header yang sama, gabungkan baris datanya menjadi satu kesatuan tabel tanpa mengulang baris header di tengah data.
+                4. Untuk kolom yang berisi angka nominal uang atau kuantitas, tulis sebagai angka murni (contoh: 150000 bukan "Rp 150.000") agar bisa langsung dihitung di Excel.
+                5. Abaikan kop surat, nomor halaman, atau catatan kaki di luar tabel utama.
+                """
+
+                for i, pdf_file in enumerate(uploaded_pdfs):
+                    status_p.text(f"Menyalin tabel dari PDF ({i+1}/{len(uploaded_pdfs)}): {pdf_file.name}...")
                     pdf_bytes = pdf_file.getvalue()
-                    
-                    doc_prompt = """
-                    Kamu adalah pakar OCR dan Editor Dokumen Profesional.
-                    Tugasmu adalah merekonstruksi dan mengekstrak SELURUH ISI KONTEN dari dokumen PDF ini ke dalam format Markdown yang sangat rapi.
 
-                    ATURAN PENTING & KETAT:
-                    1. ABAIKAN & BUANG seluruh Header dokumen.
-                    2. ABAIKAN & BUANG seluruh Footer dokumen.
-                    3. AMBIL HANYA ISI KONTEN UTAMA DOKUMEN.
-                    4. PERTAHANKAN HIERARKI TEKS dengan Format Heading Markdown (`#`, `##`, `###`).
-                    5. JANGAN MEMOTONG atau MEMPERSINGKAT isi dokumen.
-                    """
+                    for attempt in range(3):
+                        try:
+                            response = client.models.generate_content(
+                                model='gemini-2.5-flash',
+                                contents=[
+                                    types.Part.from_bytes(data=pdf_bytes, mime_type='application/pdf'),
+                                    prompt_pdf_excel
+                                ],
+                                config=types.GenerateContentConfig(
+                                    response_mime_type="application/json"
+                                )
+                            )
+                            parsed = json.loads(clean_json_response(response.text))
+                            headers = parsed.get("headers", [])
+                            rows = parsed.get("rows", [])
 
-                    response = client.models.generate_content(
-                        model='gemini-3.6-flash',
-                        contents=[
-                            types.Part.from_bytes(
-                                data=pdf_bytes,
-                                mime_type='application/pdf',
-                            ),
-                            doc_prompt
-                        ]
-                    )
+                            if headers and rows:
+                                fixed_rows = []
+                                for r in rows:
+                                    if len(r) < len(headers):
+                                        r = r + [""] * (len(headers) - len(r))
+                                    elif len(r) > len(headers):
+                                        r = r[:len(headers)]
+                                    fixed_rows.append(r)
+                                df_pdf = pd.DataFrame(fixed_rows, columns=headers)
+                            else:
+                                df_pdf = pd.DataFrame(parsed if isinstance(parsed, list) else [parsed])
 
-                    extracted_text = response.text.strip()
-                    status_text.markdown("✅ **Ekstraksi Selesai!** Konten siap dipreview.")
+                            all_pdf_tables.append({
+                                "filename": pdf_file.name,
+                                "data": df_pdf
+                            })
+                            break
+                        except Exception as e:
+                            if "503" in str(e) and attempt < 2:
+                                time.sleep(3)
+                            else:
+                                st.error(f"Gagal memproses tabel dari {pdf_file.name}: {e}")
+                                break
+                    progress_p.progress((i + 1) / len(uploaded_pdfs))
 
-                    st.session_state['doc_extracted_markdown'] = extracted_text
-                    st.session_state['doc_filename'] = pdf_file.name
+                status_p.text("✅ Selesai menyalin tabel PDF ke Excel!")
+                st.session_state['tab2_excel_tables'] = all_pdf_tables
+                for k in list(st.session_state.keys()):
+                    if k.startswith("t2_df_"):
+                        del st.session_state[k]
 
-                except Exception as e:
-                    if ("429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)):
-                        st.error("⚠️ Kuota harian API Gemini gratis kamu telah habis (Resource Exhausted).")
-                    else:
-                        st.error(f"Gagal memproses file PDF: {e}")
+            else:
+                all_pdf_texts = []
+                prompt_pdf_word = """
+                Ekstrak seluruh isi teks dari dokumen PDF ini secara lengkap, akurat, dan rapi dari halaman pertama hingga terakhir.
+                Pertahankan susunan judul, paragraf, poin-poin daftar, dan struktur dokumen aslinya.
+                Jangan tambahkan komentar pembuka atau penutup, langsung berikan isi dokumennya saja.
+                """
+                for i, pdf_file in enumerate(uploaded_pdfs):
+                    status_p.text(f"Membaca teks PDF ({i+1}/{len(uploaded_pdfs)}): {pdf_file.name}...")
+                    pdf_bytes = pdf_file.getvalue()
 
-    if 'doc_extracted_markdown' in st.session_state:
-        with st.container(border=True):
-            st.markdown('<div class="card-title"><span class="step-badge">2</span> Preview & Revisi Teks</div>', unsafe_allow_html=True)
-            
-            edited_text = st.text_area(
-                "Editor Teks Dokumen",
-                value=st.session_state['doc_extracted_markdown'],
-                height=350,
-                label_visibility="collapsed"
+                    for attempt in range(3):
+                        try:
+                            response = client.models.generate_content(
+                                model='gemini-2.5-flash',
+                                contents=[
+                                    types.Part.from_bytes(data=pdf_bytes, mime_type='application/pdf'),
+                                    prompt_pdf_word
+                                ]
+                            )
+                            header = f"=== FILE: {pdf_file.name} ===\n" if len(uploaded_pdfs) > 1 else ""
+                            all_pdf_texts.append(header + response.text.strip())
+                            break
+                        except Exception as e:
+                            if "503" in str(e) and attempt < 2:
+                                time.sleep(3)
+                            else:
+                                st.error(f"Gagal memproses {pdf_file.name}: {e}")
+                                break
+                    progress_p.progress((i + 1) / len(uploaded_pdfs))
+
+                status_p.text("✅ Selesai mengonversi PDF ke teks Word!")
+                st.session_state['tab2_word_text'] = "\n\n".join(all_pdf_texts)
+                st.session_state['tab2_filename'] = uploaded_pdfs[0].name
+
+    # Tampilkan Output Tab 2 sesuai pilihan Radio Button
+    if is_to_excel and st.session_state.get('tab2_excel_tables'):
+        st.divider()
+        st.subheader("✏️ Preview & Edit Tabel Hasil Convert PDF")
+        edited_pdf_tables = []
+
+        for idx, item in enumerate(st.session_state['tab2_excel_tables']):
+            st.markdown(f"### 📌 File PDF: `{item['filename']}`")
+            s_key = f"t2_df_{idx}_{item['filename']}"
+            e_key = f"t2_ed_{idx}_{item['filename']}"
+
+            if s_key not in st.session_state:
+                st.session_state[s_key] = item['data'].copy()
+
+            ed_df = st.data_editor(
+                st.session_state[s_key],
+                num_rows="dynamic",
+                use_container_width=True,
+                key=e_key
             )
+            st.session_state[s_key] = ed_df
+            edited_pdf_tables.append({"filename": item['filename'], "data": ed_df})
+            st.divider()
 
-            def create_docx_from_text(text):
-                doc = Document()
-                sections = doc.sections
-                for section in sections:
-                    section.top_margin = Inches(1)
-                    section.bottom_margin = Inches(1)
-                    section.left_margin = Inches(1)
-                    section.right_margin = Inches(1)
+        buf_t2 = io.BytesIO()
+        with pd.ExcelWriter(buf_t2, engine='openpyxl') as writer:
+            for idx, item in enumerate(edited_pdf_tables):
+                clean_sheet = re.sub(r'[\\/*?:\[\]]', '', item['filename'].rsplit('.', 1)[0])[:31]
+                if not clean_sheet:
+                    clean_sheet = f"Sheet_{idx+1}"
+                item['data'].to_excel(writer, sheet_name=clean_sheet, index=False)
 
-                lines = text.split('\n')
-                for line in lines:
-                    line_str = line.strip()
-                    if not line_str:
-                        continue
-                    
-                    if line_str.startswith('# '):
-                        h = doc.add_heading(line_str.replace('# ', ''), level=1)
-                        h.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                    elif line_str.startswith('## '):
-                        doc.add_heading(line_str.replace('## ', ''), level=2)
-                    elif line_str.startswith('### '):
-                        doc.add_heading(line_str.replace('### ', ''), level=3)
-                    elif line_str.startswith('- ') or line_str.startswith('* '):
-                        clean_line = re.sub(r'^[\-\*]\s*', '', line_str)
-                        clean_line = clean_line.replace('**', '')
-                        doc.add_paragraph(clean_line, style='List Bullet')
-                    elif re.match(r'^\d+\.\s', line_str):
-                        clean_line = re.sub(r'^\d+\.\s*', '', line_str)
-                        clean_line = clean_line.replace('**', '')
-                        doc.add_paragraph(clean_line, style='List Number')
-                    else:
-                        clean_line = line_str.replace('**', '')
-                        doc.add_paragraph(clean_line)
+        buf_t2.seek(0)
+        out_excel_name = uploaded_pdfs[0].name.rsplit('.', 1)[0] + "_converted.xlsx" if uploaded_pdfs else "hasil_convert_pdf.xlsx"
 
-                doc_io = io.BytesIO()
-                doc.save(doc_io)
-                doc_io.seek(0)
-                return doc_io
+        st.download_button(
+            label="📥 Download Hasil Tabel ke Excel (.xlsx)",
+            data=buf_t2,
+            file_name=out_excel_name,
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            type="primary",
+            key="dl_tab2_excel"
+        )
 
-            word_file_io = create_docx_from_text(edited_text)
-            original_name = st.session_state.get('doc_filename', 'dokumen.pdf')
-            output_filename = original_name.rsplit('.', 1)[0] + "_OCR.docx"
+    elif (not is_to_excel) and st.session_state.get('tab2_word_text'):
+        st.divider()
+        st.subheader("✏️ Preview & Edit Teks Sebelum Download Word (.docx)")
+        edited_pdf_text = st.text_area(
+            "Periksa atau rapikan teks hasil convert PDF:",
+            value=st.session_state['tab2_word_text'],
+            height=380,
+            key="editor_pdf_word"
+        )
+        docx_io = create_docx_from_text(edited_pdf_text)
+        base_name = st.session_state.get('tab2_filename', 'dokumen.pdf').rsplit('.', 1)[0]
 
-            st.write("")
-            st.download_button(
-                label="📥 Download Hasil Word (.docx)",
-                data=word_file_io,
-                file_name=output_filename,
-                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                type="primary"
-            )
+        st.download_button(
+            label="📥 Download Hasil Word (.docx)",
+            data=docx_io,
+            file_name=f"{base_name}_converted.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            type="primary",
+            key="dl_tab2_word"
+        )
